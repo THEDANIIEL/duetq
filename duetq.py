@@ -134,19 +134,24 @@ def quantize_linear(
     penalty: float = 1.0,
     max_iterations: int = 30,
     tolerance: float = 1e-7,
+    sample_weights: Sequence[float] | None = None,
 ) -> DuetQResult:
     """Quantize each weight-matrix output channel using small-matrix DuetQ.
 
     Solves min ||X(Q)-XW||_F^2/2 subject to at most `levels` unique values
-    per output column, using the paper's ADMM split, then reports output-space
-    reconstruction error. This pedagogical solver keeps penalty fixed and uses
+    per output column. Optional `sample_weights` apply weighted squared error
+    to calibration rows. This pedagogical solver keeps penalty fixed and uses
     direct Gauss-Jordan solves; it is not suitable for neural network scales.
     """
     x, w = _matrix(inputs, "inputs"), _matrix(weights, "weights")
-    if len(x[0]) != len(w) or not 1 <= levels <= len(w):
+    if len(x[0]) != len(w) or not isinstance(levels, int) or not 1 <= levels <= len(w):
         raise ValueError("incompatible dimensions or invalid quantization levels")
     if penalty <= 0 or max_iterations <= 0 or tolerance <= 0:
         raise ValueError("penalty, iteration count, and tolerance must be positive")
+    if sample_weights is not None:
+        if len(sample_weights) != len(x) or any(float(value) <= 0 for value in sample_weights):
+            raise ValueError("sample_weights must be positive with one value per input row")
+        x = [[value * math.sqrt(float(sample_weights[i])) for value in row] for i, row in enumerate(x)]
     h = _matmul(_transpose(x), x)
     target = _matmul(x, w)
     wk = [row[:] for row in w]
@@ -156,10 +161,10 @@ def quantize_linear(
     converged = False
     used = 0
     for used in range(1, max_iterations + 1):
-        a = _add_scaled(qk, z, 1.0 / penalty)
-        rhs = _add_scaled(_matmul(_transpose(x), target), a, penalty)
+        rhs = _add_scaled(_matmul(_transpose(x), target), qk, penalty)
+        rhs = _sub(rhs, z)
         wk = _solve(system, rhs)
-        qk, codebooks = _project_columns(_sub(wk, _scale(z, 1.0 / penalty)), levels)
+        qk, codebooks = _project_columns(_add_scaled(wk, z, 1.0 / penalty), levels)
         residual = _sub(wk, qk)
         z = _add_scaled(z, residual, penalty)
         if _norm(residual) <= tolerance * max(1.0, _norm(wk)):

@@ -6,7 +6,7 @@ Paper: [DuetQ: Jointly Optimizing Codebooks and Assignments for Low-Bit Post-Tra
 
 ## Method in brief
 
-For calibration inputs `X` and full-precision layer weights `W`, seek a quantized matrix `Q` minimizing `0.5 * ||XQ - XW||_F^2`, with at most `K=2^bits` scalar values per output channel. The reference uses the paper's auxiliary-variable ADMM form: continuous reconstruction update solves `(XᵀX + σI) Ŵ = XᵀXW + σ(Y - Z/σ)`, then an exact 1-D K-means projection updates channel codebooks/assignments, and the scaled dual variable is updated. Final projection returns the codebook-constrained weights.
+For inputs `X` and weights `W`, it optimizes `0.5 * ||XQ-XW||²_F` subject to at most `K=2^bits` scalar values per output channel. Optional sample weights multiply squared row errors. The reference uses the paper's auxiliary-variable ADMM split: the continuous step solves `(XᵀX + σI) Ŵ = XᵀXW + σY - Z`, the codebook/assignment step projects `Ŵ + Z/σ` using exact 1-D K-means, and the dual update is `Z ← Z + σ(Ŵ-Y)`. The returned matrix is finally projected onto the codebook constraint.
 
 ## Run
 
@@ -36,7 +36,7 @@ print(result.quantized, result.reconstruction_loss)
 ## Limitations and differences from the paper
 
 - This is a tiny educational CPU solver; `_kmeans_1d` uses O(K·n²) dynamic programming, and continuous updates use pure-Python Gauss-Jordan elimination. It is not suitable for transformer layers.
-- Supports only unweighted layer-wise reconstruction and nonuniform per-output scalar codebooks. It does not implement affine/equal-spacing branch-and-bound, group quantization, loss-aware Fisher weighting, calibration data collection, model integration, or diffusion-transformer evaluation.
+- Supports weighted layer-wise reconstruction and nonuniform per-output scalar codebooks. It does not implement affine/equal-spacing branch-and-bound, group quantization, loss-aware Fisher weighting, model integration, or diffusion-transformer evaluation.
 - Uses fixed ADMM penalty, a simple primal-residual stop criterion, and a final projection. These choices are not a faithful reproduction of the paper's full convergence/KKT stopping and refinement protocol.
 - No model, dataset, perplexity, zero-shot task, or image-generation result was run. All results in this repo are synthetic unit tests; paper metrics remain author-reported and unverified here.
 - The authors report releasing quantized Mistral-7B and PixArt-Σ checkpoints on Hugging Face. No official code repository was located during this implementation check.
